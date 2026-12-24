@@ -34,6 +34,8 @@ printf 'Subject: Hello\r\n\r\nYour code is 482913\r\n' |
 
 A migration is a Rust function, so it can run SQL, change data with Rust code, or do both. Its version is the time the file was created, in nanoseconds since 1970, and never changes afterwards. Mailbox runs every migration that is missing when it starts, in version order, also one that is older than the last one that ran. They share one transaction: when one fails, none is applied.
 
+Every table has its own migration, which creates it with its indexes. Tables come after the ones they refer to. Once a release has a migration, it never changes: a new one changes the table instead, and only that table.
+
 The table `migrations` keeps the version, the description and the time of each one that ran. To change a description, rename the file with it; a test compares the two.
 
 ## Safety

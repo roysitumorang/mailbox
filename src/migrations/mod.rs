@@ -10,13 +10,19 @@ use chrono::Utc;
 use sqlx::{SqliteConnection, SqlitePool};
 
 // The name of a module can't start with a digit, so an "m" is in front.
-mod m1798074000000000000_create_messages;
+mod m1798082592818189438_create_messages;
+mod m1798082592868551343_create_message_recipients;
+mod m1798082592918953712_create_message_sources;
+mod m1798082592969388007_create_message_search;
 // make migration adds a module above this line
 
 /// Returns the migrations in any order.
 fn migrations() -> Vec<Migration> {
     vec![
-        m1798074000000000000_create_messages::migration(),
+        m1798082592818189438_create_messages::migration(),
+        m1798082592868551343_create_message_recipients::migration(),
+        m1798082592918953712_create_message_sources::migration(),
+        m1798082592969388007_create_message_search::migration(),
         // make migration adds a migration above this line
     ]
 }
