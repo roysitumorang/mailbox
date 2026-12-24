@@ -10,6 +10,7 @@ pub mod config;
 pub mod controllers;
 pub mod helper;
 pub mod middlewares;
+pub mod migrations;
 pub mod models;
 pub mod repositories;
 pub mod router;

@@ -8,6 +8,7 @@ use lettre::message::header::ContentType;
 use lettre::message::{Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use mailbox::config::{App, Credentials, Database};
+use mailbox::migrations;
 use mailbox::router::Service;
 use reqwest::{Client, Response, StatusCode};
 use serde_json::{Value, json};
@@ -43,7 +44,7 @@ impl TestService {
             credentials,
         };
         let database = Database::new(&app.db_path).await.unwrap();
-        database.migrate().await.unwrap();
+        migrations::migrate(&database.write).await.unwrap();
         let shutdown = CancellationToken::new();
         let service = Service::bind(app, database.clone(), shutdown.clone())
             .await

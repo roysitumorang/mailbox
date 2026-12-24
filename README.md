@@ -27,9 +27,11 @@ curl http://127.0.0.1:8025/v1/messages
 | `make build`, `make build release` | builds `target/debug/mailbox` or `target/release/mailbox` |
 | `make test` | runs the tests; they need no other program |
 | `make lint` | checks the format and looks for common mistakes |
-| `mailbox migration run` | only migrates |
+| `make migration name=add_language_to_users` | creates `migrations/<version>_add_language_to_users.sql`, an empty migration. It needs a name that says what the migration does |
+| `make migration-status` | lists the migrations: `up` ran, `down` didn't, and `(no file)` ran but isn't in this version of the code |
+| `mailbox migration run` | only migrates, without starting the service |
 
-A new migration is a new file `migrations/YYYYMMDDHHMMSS_name.sql`.
+The version of a migration is the time its file was created, in nanoseconds since 1970, and never changes afterwards. Mailbox runs every migration that is missing when it starts, in version order, also one that is older than the last one that ran. SQLx keeps the version, the description and the time of each one that ran in its table `_sqlx_migrations`. It refuses to start when the SQL of a migration that ran was changed, so write a new migration instead.
 
 ## Safety
 
@@ -93,7 +95,7 @@ It has the layers of the identity service, so start where you know the way. For 
 | `services` | the rules |
 | `repositories` | the SQL, written out in full |
 | `models` | entities, filters, requests and the errors meant for clients |
-| `middlewares`, `helper`, `build.rs` | what their names say |
+| `middlewares`, `migrations.rs`, `helper`, `build.rs` | what their names say |
 
 `externals` and `keys` are missing, because mailbox calls no other service and has no keys. `migrations/` is beside `src/`, where SQLx looks for it.
 
