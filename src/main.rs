@@ -72,7 +72,7 @@ async fn execute(cli: Cli) -> anyhow::Result<()> {
         command: MigrationCommand::New { name },
     } = &cli.command
     {
-        let path = migrations::create_file(Path::new("migrations"), name)?;
+        let path = migrations::create_file(Path::new("src/migrations"), name)?;
         println!("{}", path.display());
         return Ok(());
     }
