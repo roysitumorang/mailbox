@@ -1,0 +1,5 @@
+//! The SQL, written out in full.
+
+mod message_repository;
+
+pub use message_repository::MessageRepository;

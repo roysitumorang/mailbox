@@ -1,1 +1,115 @@
-# mailbox
+# Mailbox
+
+Receives the test emails of the other services over SMTP and keeps them in a SQLite file. Nothing is ever sent on to a real address. It is a smaller [Mailpit](https://github.com/axllent/mailpit), written in Rust.
+
+The web page is not there yet; this version has the API.
+
+## Run it
+
+It needs Rust, which `rustup` installs in the version of `rust-toolchain.toml`, and a C compiler for SQLite.
+
+```sh
+cp .env.sample .env # every setting has a default, so this is optional
+make run
+```
+
+Then point a program at SMTP on `127.0.0.1:1025`, without TLS and with any user name and password, or none. Try it:
+
+```sh
+printf 'Subject: Hello\r\n\r\nYour code is 482913\r\n' |
+  curl smtp://127.0.0.1:1025 --mail-from a@example.com --mail-rcpt b@example.com -T -
+curl http://127.0.0.1:8025/v1/messages
+```
+
+| Command | What it does |
+|---|---|
+| `make run`, `make run release` | builds, migrates the database, then serves |
+| `make build`, `make build release` | builds `target/debug/mailbox` or `target/release/mailbox` |
+| `make test` | runs the tests; they need no other program |
+| `make lint` | checks the format and looks for common mistakes |
+| `mailbox migration run` | only migrates |
+
+A new migration is a new file `migrations/YYYYMMDDHHMMSS_name.sql`.
+
+## Safety
+
+The emails hold sign-in codes and links. Mailbox therefore listens on `127.0.0.1` only. Before you set `HOST=0.0.0.0`, set `AUTH_USERNAME` and `AUTH_PWD` for the API. Anyone who can reach the SMTP port can still put emails in.
+
+## API
+
+Every answer has the envelope of the other services: `code`, `message`, `data`, `app` and `request_id`. IDs are strings and times are UTC with microseconds.
+
+| Route | Does |
+|---|---|
+| `GET /v1/messages` | lists the messages, newest first |
+| `GET /v1/messages/{id}` | one message with `text`, `html`, `headers` and `attachments` |
+| `GET /v1/messages/{id}/source` | the email exactly as it arrived |
+| `GET /v1/messages/{id}/attachments/{number}` | the content of an attachment, counted from 1 |
+| `PATCH /v1/messages/{id}` | marks it as read or unread: `{"is_read": true}` |
+| `DELETE /v1/messages/{id}`, `DELETE /v1/messages` | deletes one, or all |
+| `GET /v1/events` | server-sent events: `message_created`, `message_updated` and `message_deleted` with the `id`, `messages_deleted`, and `messages_missed` when the page must load again |
+
+The list takes these, and all of them can be combined:
+
+| Query | Means |
+|---|---|
+| `before_id`, `limit` | the next page: pass on `next_before_id`. `limit` is 1 to 100, normally 20 |
+| `recipient` | the whole address, in To, Cc or Bcc |
+| `search` | any part of the subject, names, addresses, text or file names, from 3 characters |
+| `is_read` | `true` or `false` |
+
+A test can read the last email to an address with `GET /v1/messages?recipient=b@example.com&limit=1`.
+
+A recipient has the `kind` 0 (To), 1 (Cc) or 2 (Bcc). Bcc is everyone who got the email without being in its headers.
+
+## Limits
+
+| What | Limit |
+|---|---|
+| Emails kept | the newest 500, or `MAX_MESSAGES` |
+| Size of an email | 25 MB |
+| Recipients of an email | 1,000 |
+| SMTP connections at once | 100; the next ones wait |
+| Text that the search looks through | the first 100,000 characters |
+
+## Read the code
+
+It has the layers of the identity service, so start where you know the way. For one email, read these files in this order:
+
+1. `src/main.rs` reads the settings and starts everything.
+2. `src/router/mod.rs` wires the layers and opens both ports.
+3. `src/router/smtp_session.rs` talks SMTP and gets the email.
+4. `src/controllers/v1/email_controller.rs` passes it on.
+5. `src/services/message_service.rs` saves it in a transaction and tells the open pages.
+6. `src/helper/email.rs` reads the subject, text and attachments out of it.
+7. `src/repositories/message_repository.rs` has the SQL.
+
+| Folder in `src/` | What it holds |
+|---|---|
+| `config` | reads the environment and opens the database |
+| `router` | wires the layers, and serves HTTP and SMTP |
+| `controllers/v1` | handles the requests under `/v1` and the emails |
+| `sanitizers` | reads, normalises and checks requests |
+| `services` | the rules |
+| `repositories` | the SQL, written out in full |
+| `models` | entities, filters, requests and the errors meant for clients |
+| `middlewares`, `helper`, `build.rs` | what their names say |
+
+`externals` and `keys` are missing, because mailbox calls no other service and has no keys. `migrations/` is beside `src/`, where SQLx looks for it.
+
+### Rust for Go developers
+
+| Go | Here |
+|---|---|
+| `if err != nil { return err }` | `?` after the call |
+| `fmt.Errorf("find: %w", err)` | `.context("find")?` |
+| `nil` for a missing value | `Option`: `Some(value)` or `None` |
+| `(value, error)` | `Result`: `Ok(value)` or `Err(error)` |
+| `go f()` | `tokio::spawn(f())` |
+| `select` | `tokio::select!` |
+| `context.Context` that ends | `CancellationToken` |
+| `sync.WaitGroup` | `TaskTracker` |
+| `defer tx.Rollback()` | nothing: a transaction that isn't committed is rolled back when it goes out of scope |
+| `*T` that only reads, or also changes | `&T`, `&mut T` |
+
+An `async` function does nothing until `.await`. And a value has one owner: passing it to a function gives it away, unless you lend it with `&` or copy it with `.clone()`.
