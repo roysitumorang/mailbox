@@ -42,15 +42,6 @@ impl Database {
         Ok(Database { write, read })
     }
 
-    /// Runs the pending migrations. `migrate!` puts the files of `migrations/`
-    /// inside the program, as go:embed does.
-    pub async fn migrate(&self) -> anyhow::Result<()> {
-        sqlx::migrate!()
-            .run(&self.write)
-            .await
-            .context("migrate the database")
-    }
-
     pub async fn close(&self) {
         self.read.close().await;
         self.write.close().await;
