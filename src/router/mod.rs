@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::{App, Database};
+use crate::controllers::PageController;
 use crate::controllers::v1::{EmailController, EventController, MessageController};
 use crate::helper;
 use crate::middlewares;
@@ -103,15 +104,17 @@ impl Service {
 fn new_handler(app: &App, message_service: MessageService, shutdown: CancellationToken) -> Router {
     let v1 = Router::new()
         .merge(MessageController::new(message_service.clone()).routes())
-        .merge(EventController::new(message_service, shutdown).routes())
+        .merge(EventController::new(message_service.clone(), shutdown).routes());
+    let pages = PageController::new(message_service).routes();
+    Router::new()
+        .nest("/v1", v1)
+        .merge(pages)
         // layer adds a middleware to all routes above it
         .layer(middleware::from_fn_with_state(
             app.credentials.clone(),
             middlewares::authenticate,
-        ));
-    Router::new()
+        ))
         .route("/ping", get(ping))
-        .nest("/v1", v1)
         .fallback(async || AppError::route_not_found())
         .method_not_allowed_fallback(async || AppError::method_not_allowed())
         .layer(middleware::from_fn(middlewares::handle_request))

@@ -583,3 +583,108 @@ async fn refuses_a_too_large_email() {
     );
     assert_eq!(service.subjects("/v1/messages").await, ["Small", "Large"]);
 }
+
+/// An email whose HTML and subject try to do harm.
+fn harmful_email() -> Message {
+    Message::builder()
+        .from(mailbox_of("a@example.com"))
+        .to(mailbox_of("b@example.com"))
+        .subject("<script>alert(1)</script>")
+        .multipart(
+            MultiPart::related()
+                .singlepart(SinglePart::html(
+                    "<!doctype html><html><head></head><body>\
+                     <img src=\"cid:logo2\"><img src=\"cid:logo\">\
+                     <img src=\"https://example.com/pixel.png\">\
+                     <script>alert(2)</script><a href=\"https://example.com/\">Go</a>"
+                        .to_string(),
+                ))
+                .singlepart(
+                    Attachment::new_inline("logo".to_string())
+                        .body(vec![1u8], ContentType::parse("image/png").unwrap()),
+                )
+                .singlepart(
+                    Attachment::new_inline("logo2".to_string())
+                        .body(vec![2u8], ContentType::parse("image/png").unwrap()),
+                ),
+        )
+        .unwrap()
+}
+
+#[tokio::test]
+async fn shows_the_page() {
+    let service = TestService::start(500, None).await;
+    let page = service.get("/").await.text().await.unwrap();
+    assert!(page.contains("No messages yet."));
+
+    service
+        .send_text("siti@example.com", "First", "Your code is 482913")
+        .await;
+    service.send(harmful_email()).await;
+
+    let response = service.get("/").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let policy = response.headers()["content-security-policy"].clone();
+    assert!(policy.to_str().unwrap().starts_with("default-src 'self';"));
+    let page = response.text().await.unwrap();
+    assert!(page.contains("<title>(2) Mailbox</title>"));
+    assert!(page.contains("href=\"/messages/1\""));
+    assert!(page.contains("Choose a message to read it."));
+    assert!(!page.contains("<script>alert"), "{page}");
+
+    // the filters stay in the links
+    let page = service.get("/?search=code%20is&is_read=false").await;
+    let page = page.text().await.unwrap();
+    assert!(
+        page.contains("/messages/1?search=code%20is&#38;is_read=false"),
+        "{page}"
+    );
+    assert!(!page.contains("/messages/2"));
+    let page = service.get("/?search=ab").await.text().await.unwrap();
+    assert!(page.contains("search: must be 3 to 200 characters"));
+
+    let page = service.get("/messages/1").await.text().await.unwrap();
+    assert!(page.contains("aria-current=\"page\""));
+    assert!(page.contains("<pre>Your code is 482913"));
+    assert!(!page.contains("<iframe"));
+    let page = service.get("/messages/2").await.text().await.unwrap();
+    assert!(page.contains("<iframe"));
+    assert!(page.contains("Load remote images"));
+    assert!(!page.contains("alert(2)"));
+    let page = service.get("/messages/9").await.text().await.unwrap();
+    assert!(page.contains("This message was deleted."));
+    for path in ["/assets/style.css", "/assets/app.js", "/assets/icon.svg"] {
+        assert_eq!(service.get(path).await.status(), StatusCode::OK, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn locks_up_the_html_of_an_email() {
+    let service = TestService::start(500, None).await;
+    service.send(harmful_email()).await;
+
+    let response = service.get("/messages/1/html").await;
+    let policy = response.headers()["content-security-policy"].clone();
+    let policy = policy.to_str().unwrap();
+    assert!(policy.contains("default-src 'none'; img-src data:;"));
+    assert!(policy.contains("sandbox allow-popups"));
+    assert!(!policy.contains("allow-scripts"));
+    let html = response.text().await.unwrap();
+    assert!(html.starts_with("<!doctype html><html><head><base target=\"_blank\">"));
+    assert!(html.contains(
+        "<img src=\"data:image/png;base64,Ag==\"><img src=\"data:image/png;base64,AQ==\">"
+    ));
+
+    let response = service.get("/messages/1/html?remote_images=true").await;
+    let policy = response.headers()["content-security-policy"].clone();
+    assert!(
+        policy
+            .to_str()
+            .unwrap()
+            .contains("img-src data: http: https:;")
+    );
+    assert_eq!(
+        service.get("/messages/2/html").await.status(),
+        StatusCode::NOT_FOUND
+    );
+}

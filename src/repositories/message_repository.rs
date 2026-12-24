@@ -82,7 +82,8 @@ impl MessageRepository {
         Ok(id)
     }
 
-    /// Returns the messages that match, newest first, at most `limit` of them.
+    /// Returns the messages that match, newest first: at most one
+    /// more than `limit`. The extra one only tells that a next page exists.
     pub async fn find_messages(
         &self,
         connection: &mut SqliteConnection,
@@ -128,13 +129,21 @@ impl MessageRepository {
         .bind(filter.is_read)
         .bind(&filter.recipient)
         .bind(phrase)
-        .bind(filter.limit)
+        .bind(filter.limit + 1)
         .fetch_all(&mut *connection)
         .await
         .context("find messages")?;
 
         self.load_recipients(connection, &mut messages).await?;
         Ok(messages)
+    }
+
+    pub async fn count_unread_messages(&self, connection: &mut SqliteConnection) -> AppResult<i64> {
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM messages WHERE is_read = 0")
+            .fetch_one(&mut *connection)
+            .await
+            .context("count unread messages")?;
+        Ok(count)
     }
 
     /// Returns the message, or the error "message not found".

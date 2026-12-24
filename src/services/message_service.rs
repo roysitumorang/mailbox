@@ -59,15 +59,13 @@ impl MessageService {
     }
 
     /// Returns one page of the messages, newest first.
-    pub async fn find_messages(&self, mut filter: MessageFilter) -> AppResult<Page<Message>> {
+    pub async fn find_messages(&self, filter: &MessageFilter) -> AppResult<Page<Message>> {
         let limit = filter.limit;
-        // one more than asked for only tells that a next page exists
-        filter.limit = limit + 1;
 
         let mut connection = self.database.read.acquire().await.context("connect")?;
         let mut messages = self
             .message_repository
-            .find_messages(&mut connection, &filter)
+            .find_messages(&mut connection, filter)
             .await?;
 
         let mut next_before_id = None;
@@ -95,6 +93,19 @@ impl MessageService {
             .find_source(&mut connection, id)
             .await?;
         Ok(helper::read_detail(message, &content))
+    }
+
+    /// Returns the HTML of a message for a browser, with its own images in it.
+    pub async fn find_html(&self, id: i64) -> AppResult<String> {
+        let content = self.find_source(id).await?;
+        Ok(helper::read_html(&content))
+    }
+
+    pub async fn count_unread_messages(&self) -> AppResult<i64> {
+        let mut connection = self.database.read.acquire().await.context("connect")?;
+        self.message_repository
+            .count_unread_messages(&mut connection)
+            .await
     }
 
     /// Returns the email exactly as it arrived.

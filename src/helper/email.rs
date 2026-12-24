@@ -1,6 +1,8 @@
 //! Reads emails. The format (MIME) is old and complicated, so the library
 //! mail-parser does the hard part.
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use chrono::{SubsecRound, Utc};
 use mail_parser::{AddressList, HeaderForm, Message as ParsedEmail, MessageParser, PartKind};
 
@@ -110,14 +112,7 @@ pub fn read_detail(message: Message, content: &[u8]) -> MessageDetail {
     };
 
     detail.text = read_text(&parsed);
-    for part in parsed.html_body() {
-        // the library also lists plain text here, turned into HTML
-        if matches!(part.kind(), PartKind::Html)
-            && let Some(html) = part.text()
-        {
-            detail.html.push_str(&html);
-        }
-    }
+    detail.html = join_html(&parsed);
     for header in parsed.headers() {
         let value = header.parse_as(HeaderForm::Text);
         detail.headers.push(Header {
@@ -142,6 +137,74 @@ pub fn read_attachment(content: &[u8], number: usize) -> Option<AttachmentConten
     })
 }
 
+/// Reads the HTML of an email for a browser. The images that came with the email
+/// are put inside the HTML, and links open in a new tab.
+pub fn read_html(content: &[u8]) -> String {
+    let Some(parsed) = MessageParser::new().parse(content) else {
+        return String::new();
+    };
+    let mut html = join_html(&parsed);
+
+    let mut images: Vec<(String, String)> = Vec::new();
+    for part in parsed.attachments() {
+        if let Some(content_id) = part.content_id()
+            && let Some(content_type) = part.content_type()
+            && content_type.ctype().eq_ignore_ascii_case("image")
+            && let Some(subtype) = content_type.subtype()
+            && is_plain_name(subtype)
+        {
+            let address = format!("cid:{content_id}");
+            if html.contains(&address) {
+                let data = STANDARD.encode(part.decoded());
+                images.push((address, format!("data:image/{subtype};base64,{data}")));
+            }
+        }
+    }
+    // the longest first, or "cid:logo" would also replace the start of "cid:logo2"
+    images.sort_by_key(|(address, _)| std::cmp::Reverse(address.len()));
+    for (address, data) in images {
+        html = html.replace(&address, &data);
+    }
+    // the doctype has to stay in front, or the browser shows an old-fashioned page
+    let base = "<base target=\"_blank\">";
+    match html.to_ascii_lowercase().find("<head>") {
+        Some(position) => html.insert_str(position + "<head>".len(), base),
+        None => html.push_str(base),
+    }
+    html
+}
+
+/// Tells whether the HTML shows images from the internet. It only decides about
+/// a button, so a rough look is enough.
+pub fn has_remote_images(html: &str) -> bool {
+    let html = html.to_ascii_lowercase().replace(['"', '\'', ' '], "");
+    for start in ["src=http", "url(http", "background=http", "srcset=http"] {
+        if html.contains(start) {
+            return true;
+        }
+    }
+    false
+}
+
+/// "png" and "svg+xml", but nothing that could end the address of an image.
+fn is_plain_name(text: &str) -> bool {
+    text.chars()
+        .all(|character| character.is_ascii_alphanumeric() || "+-.".contains(character))
+}
+
+fn join_html(parsed: &ParsedEmail) -> String {
+    let mut html = String::new();
+    for part in parsed.html_body() {
+        // the library also lists plain text here, turned into HTML
+        if matches!(part.kind(), PartKind::Html)
+            && let Some(text) = part.text()
+        {
+            html.push_str(&text);
+        }
+    }
+    html
+}
+
 fn list_attachments(parsed: &ParsedEmail) -> Vec<Attachment> {
     let mut attachments = Vec::new();
     for part in parsed.attachments() {
@@ -161,7 +224,7 @@ fn list_attachments(parsed: &ParsedEmail) -> Vec<Attachment> {
             number,
             filename,
             content_type,
-            byte_size: part.decoded_len(),
+            byte_size: part.decoded_len() as i64,
             content_id: part.content_id().unwrap_or_default().to_string(),
         });
     }

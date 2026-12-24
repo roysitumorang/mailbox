@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if unread > 0 %}({{ unread }}) {% endif %}Mailbox</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body{% if has_pane() %} class="reading"{% endif %}>
+  <header>
+    <a class="brand" href="/">Mailbox</a>
+    <form class="filter" action="/" role="search">
+      <input type="search" name="search" value="{{ search }}" minlength="3" maxlength="200"
+             placeholder="Search subject, address or text" aria-label="Search">
+      <label><input type="checkbox" name="is_read" value="false"{% if only_unread %} checked{% endif %}> Unread only</label>
+      <button>Search</button>
+    </form>
+    <button id="delete-all" class="danger">Delete all</button>
+  </header>
+
+  <main>
+    <nav id="list" aria-label="Messages">
+      {% if let Some(problem) = problem %}
+      <p class="empty">{{ problem }}</p>
+      {% else if messages.is_empty() %}
+      <p class="empty">{% if is_filtered() %}No message matches. <a href="/">Show all</a>{% else %}No messages yet. Send an email to the SMTP port, and it appears here.{% endif %}</p>
+      {% endif %}
+      <ul>
+        {% for message in messages %}
+        <li>
+          <a href="/messages/{{ message.id }}{{ query }}" class="message{% if !message.is_read %} unread{% endif %}"{% if is_open(message.id) %} aria-current="page"{% endif %}>
+            <span class="line">
+              <strong>{{ sender(message) }}</strong>
+              <time datetime="{{ timestamp(message) }}">{{ timestamp(message) }}</time>
+            </span>
+            <span class="subject">{% if !message.is_read %}<span class="dot" title="Unread"></span>{% endif %}{{ subject(message) }}</span>
+            <span class="snippet">{{ message.snippet }}</span>
+            <span class="to">To {{ recipients(message) }}{% if message.attachment_count > 0 %} · {{ message.attachment_count }} attached{% endif %}</span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if is_older_page || older_link.is_some() %}
+      <p class="pages">
+        {% if is_older_page %}<a href="/{{ query_without_page }}">Newest</a>{% endif %}
+        {% if let Some(link) = older_link %}<a href="{{ link }}">Older</a>{% endif %}
+      </p>
+      {% endif %}
+    </nav>
+
+    <article id="message"{% if let Some(detail) = detail %} data-id="{{ detail.message.id }}" data-read="{{ detail.message.is_read }}"{% endif %}>
+      {% if let Some(detail) = detail %}
+      <div class="head">
+        <a class="back" href="/{{ query }}">Back to the list</a>
+        <h1>{{ subject(detail.message) }}</h1>
+        <dl>
+          <dt>From</dt><dd>{{ detail.message.sender_name }} &lt;{{ detail.message.sender_email }}&gt;</dd>
+          {% for recipient in detail.message.recipients %}
+          <dt>{{ kind(recipient) }}</dt><dd>{{ recipient.name }} &lt;{{ recipient.email }}&gt;</dd>
+          {% endfor %}
+          <dt>Received</dt><dd><time datetime="{{ timestamp(detail.message) }}">{{ timestamp(detail.message) }}</time>, {{ size(detail.message.byte_size) }}</dd>
+        </dl>
+        <p class="actions">
+          <button id="mark-unread">Mark as unread</button>
+          <button id="delete" class="danger">Delete</button>
+        </p>
+      </div>
+
+      {% if !detail.attachments.is_empty() %}
+      <ul class="attachments" aria-label="Attachments">
+        {% for attachment in detail.attachments %}
+        <li><a href="/v1/messages/{{ detail.message.id }}/attachments/{{ attachment.number }}">{{ attachment.filename }}</a> {{ attachment.content_type }}, {{ size(attachment.byte_size) }}</li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+
+      <div class="tabs" role="tablist" aria-label="Views of the message">
+        {% if !detail.html.is_empty() %}<button role="tab" aria-controls="view-html">HTML</button>{% endif %}
+        <button role="tab" aria-controls="view-text">Text</button>
+        <button role="tab" aria-controls="view-headers">Headers</button>
+        <button role="tab" aria-controls="view-source">Source</button>
+      </div>
+
+      {% if !detail.html.is_empty() %}
+      <section id="view-html" role="tabpanel">
+        <p class="tools">
+          <span role="group" aria-label="Width">
+            <button data-width="375px">Phone</button>
+            <button data-width="768px">Tablet</button>
+            <button data-width="100%" aria-pressed="true">Desktop</button>
+          </span>
+          {% if has_remote_images %}<button id="load-images">Load remote images</button>{% endif %}
+        </p>
+        <div class="frame">
+          <iframe src="/messages/{{ detail.message.id }}/html" title="The HTML of the message"
+                  sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>
+        </div>
+      </section>
+      {% endif %}
+      <section id="view-text" role="tabpanel" hidden><pre>{{ detail.text }}</pre></section>
+      <section id="view-headers" role="tabpanel" hidden>
+        <table>
+          {% for header in detail.headers %}
+          <tr><th scope="row">{{ header.name }}</th><td>{{ header.value }}</td></tr>
+          {% endfor %}
+        </table>
+      </section>
+      <section id="view-source" role="tabpanel" hidden><pre data-src="/v1/messages/{{ detail.message.id }}/source">Loading</pre></section>
+      {% else if is_missing %}
+      <p class="empty">This message was deleted. <a href="/{{ query }}">Back to the list</a></p>
+      {% else %}
+      <p class="empty">Choose a message to read it.</p>
+      {% endif %}
+    </article>
+  </main>
+</body>
+</html>

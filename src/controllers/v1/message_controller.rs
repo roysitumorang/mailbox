@@ -51,7 +51,7 @@ impl MessageController {
         Query(query): Query<HashMap<String, String>>,
     ) -> AppResult<Response> {
         let filter = sanitizers::find_messages(&query)?;
-        let page = controller.message_service.find_messages(filter).await?;
+        let page = controller.message_service.find_messages(&filter).await?;
         Ok(helper::write(StatusCode::OK, Some(page)))
     }
 
@@ -99,7 +99,7 @@ impl MessageController {
         };
         let disposition = format!(
             "attachment; filename*=UTF-8''{}",
-            percent_encode(&response.attachment.filename)
+            helper::percent_encode(&response.attachment.filename)
         );
         let headers = [
             (header::CONTENT_TYPE, content_type),
@@ -144,18 +144,4 @@ impl MessageController {
         controller.message_service.delete_messages().await?;
         Ok(helper::write::<()>(StatusCode::OK, None))
     }
-}
-
-/// Writes every byte except letters, digits, "-", "_" and "." as %XX, so that a
-/// file name with any character fits in a header.
-fn percent_encode(text: &str) -> String {
-    let mut encoded = String::new();
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-_.".contains(&byte) {
-            encoded.push(char::from(byte));
-        } else {
-            encoded.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    encoded
 }

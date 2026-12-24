@@ -2,7 +2,7 @@
 
 Receives the test emails of the other services over SMTP and keeps them in a SQLite file. Nothing is ever sent on to a real address. It is a smaller [Mailpit](https://github.com/axllent/mailpit), written in Rust.
 
-The web page is not there yet; this version has the API.
+The web page shows them, and the API is for automatic tests.
 
 ## Run it
 
@@ -13,12 +13,13 @@ cp .env.sample .env # every setting has a default, so this is optional
 make run
 ```
 
-Then point a program at SMTP on `127.0.0.1:1025`, without TLS and with any user name and password, or none. Try it:
+Then point a program at SMTP on `127.0.0.1:1025`, without TLS and with any user name and password, or none.
+
+Open http://127.0.0.1:8025, then try it:
 
 ```sh
 printf 'Subject: Hello\r\n\r\nYour code is 482913\r\n' |
   curl smtp://127.0.0.1:1025 --mail-from a@example.com --mail-rcpt b@example.com -T -
-curl http://127.0.0.1:8025/v1/messages
 ```
 
 | Command | What it does |
@@ -37,7 +38,9 @@ The table `migrations` keeps the version, the description and the time of each o
 
 ## Safety
 
-The emails hold sign-in codes and links. Mailbox therefore listens on `127.0.0.1` only. Before you set `HOST=0.0.0.0`, set `AUTH_USERNAME` and `AUTH_PWD` for the API. Anyone who can reach the SMTP port can still put emails in.
+The emails hold sign-in codes and links. Mailbox therefore listens on `127.0.0.1` only. Before you set `HOST=0.0.0.0`, set `AUTH_USERNAME` and `AUTH_PWD` for the web page and the API. Anyone who can reach the SMTP port can still put emails in.
+
+The HTML of an email is shown in a closed-off frame. Its scripts never run, and images from the internet load only after a click, so the sender doesn't learn that someone opened it.
 
 ## API
 
@@ -88,10 +91,13 @@ It has the layers of the identity service, so start where you know the way. For 
 6. `src/helper/email.rs` reads the subject, text and attachments out of it.
 7. `src/repositories/message_repository.rs` has the SQL.
 
+For the web page, read `src/controllers/page_controller.rs`, then `templates/index.html`. The page works in the browser with `assets/app.js` and `assets/style.css`. All of them are inside the program after a build.
+
 | Folder in `src/` | What it holds |
 |---|---|
 | `config` | reads the environment and opens the database |
 | `router` | wires the layers, and serves HTTP and SMTP |
+| `controllers` | makes the web page |
 | `controllers/v1` | handles the requests under `/v1` and the emails |
 | `sanitizers` | reads, normalises and checks requests |
 | `services` | the rules |

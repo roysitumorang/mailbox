@@ -120,7 +120,7 @@ pub struct Attachment {
     pub number: usize,
     pub filename: String,
     pub content_type: String,
-    pub byte_size: usize,
+    pub byte_size: i64,
     /// The HTML shows an image with `<img src="cid:...">`. Empty without one.
     pub content_id: String,
 }
